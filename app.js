@@ -1,42 +1,17 @@
-// Base Network Configuration
-const BASE_MAINNET = {
-    chainId: '0x2105', // 8453 in decimal
-    chainName: 'Base',
-    nativeCurrency: {
-        name: 'Ethereum',
-        symbol: 'ETH',
-        decimals: 18
-    },
-    rpcUrls: ['https://mainnet.base.org'],
-    blockExplorerUrls: ['https://basescan.org']
-};
-
-const BASE_SEPOLIA = {
-    chainId: '0x14a34', // 84532 in decimal
-    chainName: 'Base Sepolia',
-    nativeCurrency: {
-        name: 'Ethereum',
-        symbol: 'ETH',
-        decimals: 18
-    },
-    rpcUrls: ['https://sepolia.base.org'],
-    blockExplorerUrls: ['https://sepolia.basescan.org']
-};
-
-// Use Base Sepolia for testing (change to BASE_MAINNET for production)
-const REQUIRED_NETWORK = BASE_SEPOLIA;
-
 // App State
 let provider = null;
 let signer = null;
 let userAddress = null;
+let contract = null;
 let messages = [];
+let REQUIRED_NETWORK = null;
 
 // DOM Elements
 const connectWalletBtn = document.getElementById('connectWallet');
 const walletInfo = document.getElementById('walletInfo');
 const walletAddress = document.getElementById('walletAddress');
 const networkName = document.getElementById('networkName');
+const contractMode = document.getElementById('contractMode');
 const mainContent = document.getElementById('mainContent');
 const gmButton = document.getElementById('gmButton');
 const gnButton = document.getElementById('gnButton');
@@ -52,6 +27,9 @@ gnButton.addEventListener('click', () => sendGreeting('GN'));
 
 // Initialize
 async function init() {
+    // Set required network from config
+    REQUIRED_NETWORK = CONFIG.getNetwork();
+
     if (typeof window.ethereum !== 'undefined') {
         // MetaMask is installed
         provider = new ethers.providers.Web3Provider(window.ethereum);
@@ -106,8 +84,9 @@ async function handleAccountsChanged(accounts) {
             await switchToBaseNetwork();
         } else {
             // Correct network
+            await initializeContract();
             updateUI();
-            loadMessages();
+            await loadMessages();
         }
     }
 }
@@ -118,8 +97,9 @@ async function switchToBaseNetwork() {
             method: 'wallet_switchEthereumChain',
             params: [{ chainId: REQUIRED_NETWORK.chainId }],
         });
+        await initializeContract();
         updateUI();
-        loadMessages();
+        await loadMessages();
     } catch (error) {
         // This error code indicates that the chain has not been added to MetaMask
         if (error.code === 4902) {
@@ -128,8 +108,9 @@ async function switchToBaseNetwork() {
                     method: 'wallet_addEthereumChain',
                     params: [REQUIRED_NETWORK],
                 });
+                await initializeContract();
                 updateUI();
-                loadMessages();
+                await loadMessages();
             } catch (addError) {
                 console.error('Error adding network:', addError);
                 showError('Failed to add Base network to MetaMask');
@@ -141,10 +122,28 @@ async function switchToBaseNetwork() {
     }
 }
 
+async function initializeContract() {
+    if (CONFIG.isContractMode()) {
+        try {
+            contract = new ethers.Contract(CONFIG.CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+            console.log('Contract initialized at:', CONFIG.CONTRACT_ADDRESS);
+        } catch (error) {
+            console.error('Error initializing contract:', error);
+            showError('Failed to initialize contract. Using localStorage mode.');
+        }
+    }
+}
+
 function updateUI() {
     // Show wallet info
     walletAddress.textContent = formatAddress(userAddress);
     networkName.textContent = REQUIRED_NETWORK.chainName;
+    contractMode.textContent = CONFIG.isContractMode() ?
+        '🔗 On-Chain (Contract)' :
+        '💾 Local Storage';
+    contractMode.style.fontWeight = 'bold';
+    contractMode.style.color = CONFIG.isContractMode() ? '#10b981' : '#f59e0b';
+
     walletInfo.classList.remove('hidden');
     connectWalletBtn.textContent = 'Connected';
     connectWalletBtn.disabled = true;
@@ -161,6 +160,7 @@ function updateUI() {
 function disconnect() {
     userAddress = null;
     signer = null;
+    contract = null;
     walletInfo.classList.add('hidden');
     mainContent.classList.add('hidden');
     connectWalletBtn.textContent = 'Connect MetaMask';
@@ -177,38 +177,105 @@ async function sendGreeting(type) {
         gmButton.disabled = true;
         gnButton.disabled = true;
 
-        // Create message object
-        const message = {
-            address: userAddress,
-            type: type,
-            timestamp: Date.now()
-        };
-
-        // Store in localStorage (in production, this would be on-chain)
-        messages.unshift(message);
-        localStorage.setItem('gmgn_messages', JSON.stringify(messages));
-
-        // Update user stats
-        updateUserStats(type);
-
-        // Update UI
-        displayMessages();
-        updateStats();
-
-        // Show success
-        showSuccess(`${type} sent successfully!`);
+        if (CONFIG.isContractMode() && contract) {
+            // On-chain mode: send transaction to smart contract
+            await sendGreetingOnChain(type);
+        } else {
+            // Local mode: use localStorage
+            await sendGreetingLocal(type);
+        }
 
     } catch (error) {
         console.error('Error sending greeting:', error);
-        showError(error.message);
+        const errorMsg = error.reason || error.message || 'Unknown error occurred';
+        showError(errorMsg);
     } finally {
         gmButton.disabled = false;
         gnButton.disabled = false;
     }
 }
 
-function loadMessages() {
-    // Load messages from localStorage
+async function sendGreetingOnChain(type) {
+    try {
+        showSuccess(`Sending ${type} to blockchain...`);
+
+        // Call the appropriate contract function
+        const tx = type === 'GM' ?
+            await contract.sendGM() :
+            await contract.sendGN();
+
+        showSuccess(`Transaction submitted! Waiting for confirmation...`);
+        console.log('Transaction hash:', tx.hash);
+
+        // Wait for transaction to be mined
+        const receipt = await tx.wait();
+        console.log('Transaction confirmed:', receipt);
+
+        showSuccess(`${type} sent successfully on-chain! ⛓️`);
+
+        // Reload messages and stats
+        await loadMessages();
+        await updateStats();
+
+    } catch (error) {
+        console.error('Error sending on-chain greeting:', error);
+        throw error;
+    }
+}
+
+async function sendGreetingLocal(type) {
+    // Create message object
+    const message = {
+        address: userAddress,
+        type: type,
+        timestamp: Date.now()
+    };
+
+    // Store in localStorage
+    messages.unshift(message);
+    localStorage.setItem('gmgn_messages', JSON.stringify(messages));
+
+    // Update UI
+    displayMessages();
+    updateStats();
+
+    // Show success
+    showSuccess(`${type} sent successfully! 💾`);
+}
+
+async function loadMessages() {
+    if (CONFIG.isContractMode() && contract) {
+        await loadMessagesFromContract();
+    } else {
+        loadMessagesFromLocalStorage();
+    }
+}
+
+async function loadMessagesFromContract() {
+    try {
+        console.log('Loading messages from contract...');
+
+        // Get recent messages from contract (last 10)
+        const recentMessages = await contract.getRecentMessages(10);
+
+        // Convert contract messages to our format
+        messages = recentMessages.map(msg => ({
+            address: msg.sender,
+            type: msg.messageType,
+            timestamp: msg.timestamp.toNumber() * 1000 // Convert to milliseconds
+        }));
+
+        console.log('Loaded messages from contract:', messages.length);
+        displayMessages();
+
+    } catch (error) {
+        console.error('Error loading messages from contract:', error);
+        // Fall back to localStorage on error
+        loadMessagesFromLocalStorage();
+    }
+}
+
+function loadMessagesFromLocalStorage() {
     const stored = localStorage.getItem('gmgn_messages');
     if (stored) {
         messages = JSON.parse(stored);
@@ -226,10 +293,8 @@ function displayMessages() {
         return;
     }
 
-    // Display last 10 messages
-    const recentMessages = messages.slice(0, 10);
-
-    recentMessages.forEach(msg => {
+    // Display messages
+    messages.forEach(msg => {
         const messageDiv = document.createElement('div');
         messageDiv.className = 'message-item';
 
@@ -258,15 +323,35 @@ function displayMessages() {
     });
 }
 
-function updateStats() {
+async function updateStats() {
     if (!userAddress) return;
 
-    const stats = getUserStats();
+    if (CONFIG.isContractMode() && contract) {
+        await updateStatsFromContract();
+    } else {
+        updateStatsFromLocalStorage();
+    }
+}
+
+async function updateStatsFromContract() {
+    try {
+        const stats = await contract.getUserStats(userAddress);
+        gmCount.textContent = stats.gms.toString();
+        gnCount.textContent = stats.gns.toString();
+    } catch (error) {
+        console.error('Error getting stats from contract:', error);
+        // Fall back to localStorage
+        updateStatsFromLocalStorage();
+    }
+}
+
+function updateStatsFromLocalStorage() {
+    const stats = getUserStatsLocal();
     gmCount.textContent = stats.gm;
     gnCount.textContent = stats.gn;
 }
 
-function getUserStats() {
+function getUserStatsLocal() {
     const userMessages = messages.filter(msg =>
         msg.address.toLowerCase() === userAddress.toLowerCase()
     );
@@ -275,13 +360,6 @@ function getUserStats() {
         gm: userMessages.filter(msg => msg.type === 'GM').length,
         gn: userMessages.filter(msg => msg.type === 'GN').length
     };
-}
-
-function updateUserStats(type) {
-    // This updates the display after sending a message
-    const stats = getUserStats();
-    gmCount.textContent = stats.gm;
-    gnCount.textContent = stats.gn;
 }
 
 function formatAddress(address) {
