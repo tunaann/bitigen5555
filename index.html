@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GM GN Bot - Base Network</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>GM GN Bot</h1>
+            <p class="subtitle">Say good morning or good night on Base</p>
+        </header>
+
+        <div class="wallet-section">
+            <button id="connectWallet" class="btn btn-primary">
+                Connect MetaMask
+            </button>
+            <div id="walletInfo" class="wallet-info hidden">
+                <p>Connected: <span id="walletAddress"></span></p>
+                <p>Network: <span id="networkName"></span></p>
+            </div>
+        </div>
+
+        <div id="mainContent" class="main-content hidden">
+            <div class="greeting-section">
+                <h2>What do you want to say?</h2>
+                <div class="button-group">
+                    <button id="gmButton" class="btn btn-gm">
+                        🌅 GM (Good Morning)
+                    </button>
+                    <button id="gnButton" class="btn btn-gn">
+                        🌙 GN (Good Night)
+                    </button>
+                </div>
+            </div>
+
+            <div class="messages-section">
+                <h3>Recent Messages</h3>
+                <div id="messagesList" class="messages-list">
+                    <!-- Messages will be displayed here -->
+                </div>
+            </div>
+
+            <div class="stats-section">
+                <div class="stat-card">
+                    <h4>Your GM Count</h4>
+                    <p id="gmCount" class="stat-number">0</p>
+                </div>
+                <div class="stat-card">
+                    <h4>Your GN Count</h4>
+                    <p id="gnCount" class="stat-number">0</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="errorMessage" class="error-message hidden"></div>
+    </div>
+
+    <script src="https://cdn.ethers.io/lib/ethers-5.7.2.umd.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
